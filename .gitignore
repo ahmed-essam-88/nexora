@@ -1,0 +1,10 @@
+.venv/
+node_modules/
+.next/
+__pycache__/
+*.pyc
+backend/data/
+.env
+.env.local
+*.db
+.vercel

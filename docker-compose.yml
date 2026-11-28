@@ -1,0 +1,29 @@
+# Whole stack on your own machine: PostgreSQL + API + web + Ollama. All images are free and open source.
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: nexora, POSTGRES_PASSWORD: nexora, POSTGRES_DB: nexora }
+    volumes: [pgdata:/var/lib/postgresql/data]
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://nexora:nexora@db:5432/nexora
+      OLLAMA_URL: http://ollama:11434
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-owner@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-now-please}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      STORAGE_DIR: /data/uploads
+    volumes: [uploads:/data/uploads]
+    depends_on: [db]
+    ports: ["8000:8000"]
+  frontend:
+    build: ./frontend
+    ports: ["3000:3000"]
+    depends_on: [backend]
+  ollama:
+    image: ollama/ollama
+    volumes: [models:/root/.ollama]
+    ports: ["11434:11434"]
+    # GPU (optional): uncomment on a machine with an NVIDIA GPU + container toolkit
+    # deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: all, capabilities: [gpu] }] } } }
+volumes: { pgdata: {}, uploads: {}, models: {} }

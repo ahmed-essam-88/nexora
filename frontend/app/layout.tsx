@@ -1,0 +1,18 @@
+import "./globals.css";
+import type { Metadata } from "next";
+import { AuthProvider } from "@/lib/auth";
+
+export const metadata: Metadata = {
+  title: "NEXORA | AI workspace",
+  description: "Chat with AI, analyze documents and data, and manage projects in one self-hosted workspace.",
+  icons: { icon: "/icon.svg" },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body><a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-white focus:p-2 focus:text-black">Skip to content</a>
+        <AuthProvider>{children}</AuthProvider></body>
+    </html>
+  );
+}
