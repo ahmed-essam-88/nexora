@@ -41,9 +41,7 @@ def register(data: RegisterIn, request: Request, response: Response, db: Session
     if db.query(User).filter_by(email=email).first():
         raise HTTPException(409, "An account with this email already exists")
     free = db.query(Plan).filter_by(code="free").first()
-    import os
-    admin_emails = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
-    u = User(role="admin" if email in admin_emails and not db.query(User).filter_by(role="admin", email=email).first() else "user", email=email, name=data.name or email.split("@")[0], password_hash=hash_password(data.password),
+    u = User(role="user", email=email, name=data.name or email.split("@")[0], password_hash=hash_password(data.password),
              plan_id=free.id if free else None)
     db.add(u)
     db.commit()
