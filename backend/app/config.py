@@ -9,8 +9,14 @@ def _bool(name: str, default: bool) -> bool:
     return os.getenv(name, str(default)).lower() in ("1", "true", "yes", "on")
 
 
+def _normalize_db(url: str) -> str:
+    """Accept postgres://, postgresql:// or postgresql+driver:// and always use psycopg2."""
+    import re
+    return re.sub(r"^postgres(ql)?(\+\w+)?://", "postgresql+psycopg2://", url)
+
+
 class Settings:
-    database_url: str = (os.getenv("DATABASE_URL") or f"sqlite:///{BASE_DIR / 'data' / 'nexora.db'}").replace("postgres://", "postgresql://", 1)
+    database_url: str = _normalize_db(os.getenv("DATABASE_URL") or f"sqlite:///{BASE_DIR / 'data' / 'nexora.db'}")
     storage_dir: Path = Path(os.getenv("STORAGE_DIR", str(BASE_DIR / "data" / "uploads")))
     ollama_url: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
     default_model: str = os.getenv("DEFAULT_MODEL", "qwen2.5:1.5b")
