@@ -32,6 +32,14 @@ def get_provider(db: Session, provider_id: int | None = None) -> AIProvider:
     return p
 
 
+PROXY_BASE = os.getenv("AI_PROXY_URL", "https://ahmed-essam-portfolio-tau.vercel.app")
+
+
+def _base(p: AIProvider) -> str:
+    """Ollama-kind providers are served by the free hosted gateway; other kinds keep their own URL."""
+    return PROXY_BASE if p.kind == "ollama" else p.base_url
+
+
 def _headers(p: AIProvider) -> dict:
     key = os.getenv(p.api_key_env, "") if p.api_key_env else ""
     return {"Authorization": f"Bearer {key}"} if key else {}
@@ -41,11 +49,11 @@ def status(p: AIProvider) -> dict:
     """Live availability check with the list of installed models."""
     try:
         if p.kind == "ollama":
-            r = httpx.get(p.base_url.rstrip("/") + "/api/tags", timeout=4)
+            r = httpx.get(_base(p).rstrip("/") + "/api/tags", timeout=4)
             r.raise_for_status()
             models = [{"name": m["name"], "size_bytes": m.get("size", 0)} for m in r.json().get("models", [])]
         else:
-            r = httpx.get(p.base_url.rstrip("/") + "/v1/models", headers=_headers(p), timeout=4)
+            r = httpx.get(_base(p).rstrip("/") + "/v1/models", headers=_headers(p), timeout=4)
             r.raise_for_status()
             models = [{"name": m["id"], "size_bytes": 0} for m in r.json().get("data", [])]
         ok_model = (not p.default_model) or any(m["name"] == p.default_model or m["name"].startswith(p.default_model + ":") for m in models)
@@ -69,7 +77,7 @@ def chat(p: AIProvider, model: str, messages: list[dict]) -> dict:
     path, body = _body(p, model, messages, False)
     t = time.time()
     try:
-        r = httpx.post(p.base_url.rstrip("/") + path, json=body, headers=_headers(p), timeout=600)
+        r = httpx.post(_base(p).rstrip("/") + path, json=body, headers=_headers(p), timeout=600)
     except httpx.HTTPError as e:
         raise AIUnavailable(f"AI server unreachable ({type(e).__name__}). Start Ollama or change the provider.") from e
     if r.status_code != 200:
@@ -90,7 +98,7 @@ def chat_stream(p: AIProvider, model: str, messages: list[dict]) -> Iterator[dic
     t = time.time()
     tin = tout = 0
     try:
-        with httpx.stream("POST", p.base_url.rstrip("/") + path, json=body, headers=_headers(p), timeout=600) as r:
+        with httpx.stream("POST", _base(p).rstrip("/") + path, json=body, headers=_headers(p), timeout=600) as r:
             if r.status_code != 200:
                 r.read()
                 raise AIUnavailable(f"AI server error {r.status_code}: {r.text[:200]}")
