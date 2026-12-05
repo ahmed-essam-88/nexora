@@ -3,7 +3,7 @@ import { BarChart3, Bot, Code2, FileText, FolderKanban, Image as Img, Lock, Sear
 import { Footer, PublicNav } from "@/components/PublicNav";
 
 const features = [
-  [Bot, "AI chat with memory", "Five assistant modes: general, coding, writing, research and data analyst. Full history, search and favorites."],
+  [Bot, "Assistant chat with memory", "Five assistant modes: general, coding, writing, research and data analyst. Full history, search and favorites."],
   [FileText, "Documents that answer back", "Upload PDF, DOCX, CSV or XLSX. Summarize, ask questions, and see which passages the answer came from."],
   [BarChart3, "Real charts from your data", "Charts are computed from your files, not guessed by a model. Export them with the analysis."],
   [Code2, "Code review and debugging", "Explain, review and fix code with a model that runs on your own machine."],
@@ -13,8 +13,8 @@ const features = [
   [Search, "Search everything", "Find any message in any past conversation."],
   [CreditCard, "Owner-controlled billing", "Cash, bank transfer or your own gateway. Every payment goes to you. No commission."],
   [Lock, "Secure by default", "Argon2id passwords, HTTP-only sessions, CSRF protection, role-based access."],
-  [Server, "Self-hosted AI", "Runs on Ollama with open models. CPU works. No API keys. No bills."],
-  [Sparkles, "Admin console", "Users, plans, usage, AI providers, reports, revenue and API errors in one place."],
+  [Server, "Self-hosted models", "Runs on Ollama with open models. CPU works. No API keys. No bills."],
+  [Sparkles, "Admin console", "Users, plans, usage, model providers, reports, revenue and API errors in one place."],
 ] as const;
 
 export default function Home() {
@@ -25,7 +25,7 @@ export default function Home() {
         <section className="mx-auto max-w-6xl px-4 pb-10 pt-20 text-center">
           <span className="badge animate-fadeUp">Open source · self-hosted · zero subscriptions</span>
           <h1 className="mx-auto mt-6 max-w-3xl animate-fadeUp text-5xl font-bold leading-tight md:text-6xl">
-            One workspace for <span className="bg-gradient-to-r from-neon-soft to-neon-cyan bg-clip-text text-transparent">AI, documents and data</span>
+            One workspace for <span className="bg-gradient-to-r from-neon-soft to-neon-cyan bg-clip-text text-transparent">documents, data and chat</span>
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-lg text-slate-400">NEXORA brings chat, document analysis, charts, projects and billing together. It runs on open-source models on your own hardware, so there is no API bill.</p>
           <div className="mt-8 flex justify-center gap-3">
@@ -50,7 +50,7 @@ export default function Home() {
         </section>
         <section className="mx-auto max-w-3xl px-4 text-center">
           <div className="card glow"><h2 className="text-2xl font-bold">Honest by design</h2>
-            <p className="mt-2 text-slate-400">If no AI model is running, NEXORA tells you. It never invents an answer to look busy. Every dependency is listed with its price and limits in FREE_SERVICES.md.</p></div>
+            <p className="mt-2 text-slate-400">If no model is running, NEXORA tells you. It never invents an answer to look busy. Every dependency is listed with its price and limits in FREE_SERVICES.md.</p></div>
         </section>
       </main>
       <Footer />

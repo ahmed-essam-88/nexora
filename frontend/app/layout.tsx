@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { AuthProvider } from "@/lib/auth";
 
 export const metadata: Metadata = {
-  title: "NEXORA | AI workspace",
-  description: "Chat with AI, analyze documents and data, and manage projects in one self-hosted workspace.",
+  title: "NEXORA | documents, data and chat",
+  description: "Chat with your assistant, analyze documents and data, and manage projects in one self-hosted workspace.",
   icons: { icon: "/icon.svg" },
 };
 
