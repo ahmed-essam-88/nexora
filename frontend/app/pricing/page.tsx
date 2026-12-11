@@ -34,7 +34,7 @@ export default function Pricing() {
               <p className="my-3 text-4xl font-bold">{p.price_cents ? (p.price_cents / 100).toFixed(0) : "0"}<span className="ml-1 text-sm font-normal text-slate-400">{p.currency}{t("/month", "/شهر")}</span></p>
               <p className="mb-4 text-sm text-slate-400">{planDesc(p)}</p>
               <ul className="mb-6 space-y-2 text-sm">
-                {[t(`${p.monthly_messages.toLocaleString()} messages / month`, `${p.monthly_messages.toLocaleString()} رسالة / شهر`), t(`${p.monthly_images} images / month`, `${p.monthly_images} صورة / شهر`), `${p.storage_mb >= 1024 ? p.storage_mb / 1024 + " GB" : p.storage_mb + " MB"} storage`, t(`${p.max_upload_mb} MB per upload`, `${p.max_upload_mb} ميجا لكل ملف`)].map((t) => <li key={t} className="flex gap-2"><Check className="h-4 w-4 text-neon-cyan" aria-hidden />{t}</li>)}
+                {[t(`${p.monthly_messages.toLocaleString()} messages / month`, `${p.monthly_messages.toLocaleString()} رسالة / شهر`), t(`${p.monthly_images} images / month`, `${p.monthly_images} صورة / شهر`), t(`${p.storage_mb >= 1024 ? p.storage_mb / 1024 + " GB" : p.storage_mb + " MB"} storage`, `${p.storage_mb >= 1024 ? p.storage_mb / 1024 + " جيجا" : p.storage_mb + " ميجا"} مساحة`), t(`${p.max_upload_mb} MB per upload`, `${p.max_upload_mb} ميجا لكل ملف`)].map((t) => <li key={t} className="flex gap-2"><Check className="h-4 w-4 text-neon-cyan" aria-hidden />{t}</li>)}
               </ul>
               <Link href={p.price_cents ? "/app/billing" : "/register"} className={`mt-auto ${p.code === "pro" ? "btn-primary" : "btn-ghost"}`}>{p.price_cents ? t("Choose ", "اختار ") + planName(p) : t("Start free", "ابدأ مجانًا")}</Link>
             </div>
