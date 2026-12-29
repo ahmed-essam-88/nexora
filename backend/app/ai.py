@@ -136,7 +136,7 @@ def _one_status(step: dict) -> dict:
     else:
         r = httpx.get(base + "/v1/models", headers=step["headers"], timeout=8)
         r.raise_for_status()
-        models = [{"name": m["id"], "size_bytes": 0} for m in r.json().get("data", [])]
+        models = [{"name": str(m["id"]).split("/")[-1], "size_bytes": 0} for m in r.json().get("data", [])]
     return {"models": models}
 
 
@@ -155,6 +155,7 @@ def status(p: AIProvider) -> dict:
         ok_model = (not want) or any(m["name"] == want or m["name"].startswith(want + ":") for m in models)
         if not ok_model and kind != "ollama":
             ok_model = True  # hosted providers accept their own model names
+        models.sort(key=lambda m: 0 if (m["name"] == want or m["name"].startswith(want + ":")) else 1)
         return {"provider": step["label"], "available": True, "hosted": base != _effective(p)[0] or base == GATEWAY_URL,
                 "models": models, "default_model_installed": ok_model,
                 "message": "Ready" if ok_model else f"Server is running but model '{want}' is not installed. Run: ollama pull {want}"}
