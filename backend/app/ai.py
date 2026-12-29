@@ -1,9 +1,17 @@
-"""Self-hosted AI layer. Talks to Ollama (default) or any OpenAI-compatible LOCAL server (llama.cpp, LM Studio, vLLM).
-If no model is reachable, it raises AIUnavailable. It never fabricates a reply."""
+"""AI layer.
+
+Order of preference:
+1. the provider configured in Admin > AI providers (a local Ollama or any OpenAI-compatible server);
+2. any free hosted provider whose key is in the environment (GEMINI_API_KEY, GROQ_API_KEY);
+3. the free hosted AI gateway that Ahmed's other sites use (Ollama-compatible, no key).
+A local Ollama is used whenever one is reachable, so self-hosting keeps working; on the deployed
+site, where nothing local can run, the hosted providers answer instead.
+If no model answers, it raises AIUnavailable. It never fabricates a reply."""
 import json
 import os
 import time
 from typing import Iterator
+from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy.orm import Session
@@ -24,6 +32,37 @@ class AIUnavailable(Exception):
     pass
 
 
+# Free hosted AI gateway (Ollama-compatible, no API key, free tier). Same one Ahmed's other sites use.
+GATEWAY_URL = (os.getenv("AI_PROXY_URL") or "https://ahmed-essam-portfolio-tau.vercel.app").rstrip("/")
+# A local model server can only exist where the app runs on your own machine.
+_ON_SERVERLESS = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("NETLIFY"))
+_LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "0.0.0.0", "::1", "host.docker.internal"}
+_RETRY_STATUS = {402, 408, 409, 425, 429, 500, 502, 503, 504}
+_BUSY = "The free assistant is busy right now (free-tier limit reached). Please try again in about a minute."
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _effective(p: AIProvider) -> tuple[str, str]:
+    """(base_url, kind) of the configured provider.
+
+    A provider pointed at localhost only works where the app runs on your own machine; on the
+    deployed site it is served by the free hosted gateway instead, which speaks the Ollama API."""
+    url = (p.base_url or "").strip().rstrip("/")
+    if url and not (_ON_SERVERLESS and _host(url) in _LOCAL_HOSTS):
+        return url, p.kind
+    return GATEWAY_URL, "ollama"
+
+
+def _base(p: AIProvider) -> str:
+    return _effective(p)[0]
+
+
 def get_provider(db: Session, provider_id: int | None = None) -> AIProvider:
     q = db.query(AIProvider).filter_by(enabled=True)
     p = db.get(AIProvider, provider_id) if provider_id else (q.filter_by(is_default=True).first() or q.first())
@@ -32,98 +71,197 @@ def get_provider(db: Session, provider_id: int | None = None) -> AIProvider:
     return p
 
 
-PROXY_BASE = os.getenv("AI_PROXY_URL", "https://ahmed-essam-portfolio-tau.vercel.app")
-
-
-def _base(p: AIProvider) -> str:
-    """Ollama-kind providers are served by the free hosted gateway; other kinds keep their own URL."""
-    return PROXY_BASE if p.kind == "ollama" else p.base_url
-
-
-def _headers(p: AIProvider) -> dict:
+def _headers(p: AIProvider, base: str) -> dict:
+    if base == GATEWAY_URL:  # the free gateway needs no key
+        return {}
     key = os.getenv(p.api_key_env, "") if p.api_key_env else ""
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
-def status(p: AIProvider) -> dict:
-    """Live availability check with the list of installed models."""
-    try:
-        if p.kind == "ollama":
-            r = httpx.get(_base(p).rstrip("/") + "/api/tags", timeout=4)
-            r.raise_for_status()
-            models = [{"name": m["name"], "size_bytes": m.get("size", 0)} for m in r.json().get("models", [])]
-        else:
-            r = httpx.get(_base(p).rstrip("/") + "/v1/models", headers=_headers(p), timeout=4)
-            r.raise_for_status()
-            models = [{"name": m["id"], "size_bytes": 0} for m in r.json().get("data", [])]
-        ok_model = (not p.default_model) or any(m["name"] == p.default_model or m["name"].startswith(p.default_model + ":") for m in models)
-        return {"provider": p.name, "available": True, "models": models, "default_model_installed": ok_model,
-                "message": "Ready" if ok_model else f"Server is running but model '{p.default_model}' is not installed. Run: ollama pull {p.default_model}"}
-    except Exception as e:  # noqa
-        return {"provider": p.name, "available": False, "models": [], "default_model_installed": False,
-                "message": f"Cannot reach {p.base_url}: {type(e).__name__}. Install and start Ollama (see docs/LOCAL_AI.md)."}
+def _free_providers() -> list[dict]:
+    """Free hosted providers enabled by an API key in the environment. No paid service is used."""
+    out = []
+    if os.getenv("GEMINI_API_KEY"):
+        out.append({"base": "https://generativelanguage.googleapis.com/v1beta/openai", "kind": "openai_compatible",
+                    "model": os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
+                    "headers": {"Authorization": f"Bearer {os.getenv('GEMINI_API_KEY')}"}, "label": "gemini"})
+    if os.getenv("GROQ_API_KEY"):
+        out.append({"base": "https://api.groq.com/openai/v1", "kind": "openai_compatible",
+                    "model": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+                    "headers": {"Authorization": f"Bearer {os.getenv('GROQ_API_KEY')}"}, "label": "groq"})
+    return out
 
 
-def _body(p, model, messages, stream):
-    opts = {"temperature": p.temperature, "num_predict": p.max_tokens}
-    if p.kind == "ollama":
-        return "/api/chat", {"model": model, "messages": messages, "stream": stream, "options": opts}
+def _chain(p: AIProvider, model: str = "") -> list[dict]:
+    """Every endpoint worth trying, best first."""
+    base, kind = _effective(p)
+    configured = {"base": base, "kind": kind, "model": model or p.default_model or settings.default_model,
+                  "headers": _headers(p, base), "label": "gateway" if base == GATEWAY_URL else "configured"}
+    free = [f for f in _free_providers() if f["base"] != base]
+    if _ON_SERVERLESS:
+        return free + [configured]
+    return [configured] + free
+
+
+def _body(kind: str, p: AIProvider, model: str, messages: list[dict], stream: bool):
+    if kind == "ollama":
+        return "/api/chat", {"model": model, "messages": messages, "stream": stream,
+                             "options": {"temperature": p.temperature, "num_predict": p.max_tokens}}
     return "/v1/chat/completions", {"model": model, "messages": messages, "stream": stream,
                                     "temperature": p.temperature, "max_tokens": p.max_tokens}
 
 
-def chat(p: AIProvider, model: str, messages: list[dict]) -> dict:
-    model = model or p.default_model or settings.default_model
-    path, body = _body(p, model, messages, False)
-    t = time.time()
+def _busy_message(status: int, text: str) -> str:
+    if status in (402, 429) or "all providers failed" in text or "FREE_LIMIT" in text:
+        return _BUSY
+    return f"AI server error {status}: {text[:200]}"
+
+
+def _one_status(step: dict) -> dict:
+    """Availability of a single endpoint."""
+    base, kind = step["base"], step["kind"]
+    if kind == "ollama":
+        r = httpx.get(base + "/api/tags", headers=step["headers"], timeout=8)
+        r.raise_for_status()
+        models = [{"name": m["name"], "size_bytes": m.get("size", 0)} for m in r.json().get("models", [])]
+    else:
+        r = httpx.get(base + "/v1/models", headers=step["headers"], timeout=8)
+        r.raise_for_status()
+        models = [{"name": m["id"], "size_bytes": 0} for m in r.json().get("data", [])]
+    return {"models": models}
+
+
+def status(p: AIProvider) -> dict:
+    """Live availability check with the list of installed models."""
+    chain = _chain(p)
+    errors = []
+    for step in chain:
+        base, kind = step["base"], step["kind"]
+        try:
+            models = _one_status(step)["models"]
+        except Exception as e:  # noqa
+            errors.append(f"{step['label']}: {type(e).__name__}")
+            continue
+        want = step["model"]
+        ok_model = (not want) or any(m["name"] == want or m["name"].startswith(want + ":") for m in models)
+        if not ok_model and kind != "ollama":
+            ok_model = True  # hosted providers accept their own model names
+        return {"provider": step["label"], "available": True, "hosted": base != _effective(p)[0] or base == GATEWAY_URL,
+                "models": models, "default_model_installed": ok_model,
+                "message": "Ready" if ok_model else f"Server is running but model '{want}' is not installed. Run: ollama pull {want}"}
+    return {"provider": p.name, "available": False, "hosted": False, "models": [], "default_model_installed": False,
+            "message": "No AI endpoint answered (" + "; ".join(errors) + "). If you self-host, install and start Ollama (see docs/LOCAL_AI.md)."}
+
+
+def _parse_ollama(j: dict) -> str:
+    return (j.get("message") or {}).get("content", "") or ""
+
+
+def _parse_openai(j: dict) -> str:
     try:
-        r = httpx.post(_base(p).rstrip("/") + path, json=body, headers=_headers(p), timeout=600)
-    except httpx.HTTPError as e:
-        raise AIUnavailable(f"AI server unreachable ({type(e).__name__}). Start Ollama or change the provider.") from e
-    if r.status_code != 200:
-        raise AIUnavailable(f"AI server error {r.status_code}: {r.text[:200]}")
-    j = r.json()
-    if p.kind == "ollama":
-        return {"text": j["message"]["content"], "model": model, "tokens_in": j.get("prompt_eval_count", 0),
-                "tokens_out": j.get("eval_count", 0), "ms": int((time.time() - t) * 1000)}
-    u = j.get("usage", {})
-    return {"text": j["choices"][0]["message"]["content"], "model": model, "tokens_in": u.get("prompt_tokens", 0),
-            "tokens_out": u.get("completion_tokens", 0), "ms": int((time.time() - t) * 1000)}
+        return j["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError):
+        return ""
+
+
+def chat(p: AIProvider, model: str, messages: list[dict]) -> dict:
+    errors = []
+    for step in _chain(p, model):
+        path, body = _body(step["kind"], p, step["model"], messages, False)
+        for attempt in range(2):
+            t = time.time()
+            try:
+                r = httpx.post(step["base"] + path, json=body, headers=step["headers"], timeout=120)
+            except httpx.HTTPError as e:
+                errors.append(f"{step['label']}: {type(e).__name__}")
+                break
+            if r.status_code != 200:
+                errors.append(f"{step['label']}: {_busy_message(r.status_code, r.text)}")
+                if r.status_code in _RETRY_STATUS and attempt == 0:
+                    time.sleep(2)
+                    continue
+                break
+            j = r.json()
+            ms = int((time.time() - t) * 1000)
+            if step["kind"] == "ollama":
+                return {"text": _parse_ollama(j), "model": step["model"], "tokens_in": j.get("prompt_eval_count", 0),
+                        "tokens_out": j.get("eval_count", 0), "ms": ms}
+            u = j.get("usage") or {}
+            return {"text": _parse_openai(j), "model": step["model"], "tokens_in": u.get("prompt_tokens", 0),
+                    "tokens_out": u.get("completion_tokens", 0), "ms": ms}
+    busy = any("free-tier" in e for e in errors)
+    raise AIUnavailable(_BUSY if busy else "The assistant could not answer (" + "; ".join(errors[-2:]) + ").")
+
+
+def _stream_one(step: dict, p: AIProvider, messages: list[dict], budget: dict) -> Iterator[dict]:
+    path, body = _body(step["kind"], p, step["model"], messages, True)
+    t = time.time()
+    tin = tout = 0
+    produced = False
+    with httpx.stream("POST", step["base"] + path, json=body, headers=step["headers"], timeout=120) as r:
+        if r.status_code != 200:
+            r.read()
+            raise _Retryable(_busy_message(r.status_code, r.text))
+        for line in r.iter_lines():
+            if not line:
+                continue
+            if step["kind"] == "ollama":
+                try:
+                    j = json.loads(line)
+                except ValueError:
+                    continue
+                c = _parse_ollama(j)
+                if c:
+                    produced = True
+                    yield {"delta": c}
+                if j.get("done"):
+                    tin, tout = j.get("prompt_eval_count", 0), j.get("eval_count", 0)
+            else:
+                if not line.startswith("data:"):
+                    continue
+                d = line[5:].strip()
+                if d == "[DONE]":
+                    break
+                try:
+                    j = json.loads(d)
+                except ValueError:
+                    continue
+                try:
+                    c = j["choices"][0].get("delta", {}).get("content")
+                except (KeyError, IndexError):
+                    c = None
+                if c:
+                    produced = True
+                    yield {"delta": c}
+    if not produced:
+        raise _Retryable("empty stream")
+    budget["ms"] = int((time.time() - t) * 1000)
+    budget["tokens_in"], budget["tokens_out"] = tin, tout
+
+
+class _Retryable(Exception):
+    """Internal: this endpoint did not answer, try the next one."""
 
 
 def chat_stream(p: AIProvider, model: str, messages: list[dict]) -> Iterator[dict]:
-    """Yields {'delta': str} chunks, then {'done': True, tokens...}."""
-    model = model or p.default_model or settings.default_model
-    path, body = _body(p, model, messages, True)
-    t = time.time()
-    tin = tout = 0
-    try:
-        with httpx.stream("POST", _base(p).rstrip("/") + path, json=body, headers=_headers(p), timeout=600) as r:
-            if r.status_code != 200:
-                r.read()
-                raise AIUnavailable(f"AI server error {r.status_code}: {r.text[:200]}")
-            for line in r.iter_lines():
-                if not line:
-                    continue
-                if p.kind == "ollama":
-                    j = json.loads(line)
-                    if j.get("message", {}).get("content"):
-                        yield {"delta": j["message"]["content"]}
-                    if j.get("done"):
-                        tin, tout = j.get("prompt_eval_count", 0), j.get("eval_count", 0)
-                else:
-                    if not line.startswith("data:"):
-                        continue
-                    d = line[5:].strip()
-                    if d == "[DONE]":
-                        break
-                    j = json.loads(d)
-                    c = j["choices"][0].get("delta", {}).get("content")
-                    if c:
-                        yield {"delta": c}
-    except httpx.HTTPError as e:
-        raise AIUnavailable(f"AI server unreachable ({type(e).__name__}). Start Ollama or change the provider.") from e
-    yield {"done": True, "model": model, "tokens_in": tin, "tokens_out": tout, "ms": int((time.time() - t) * 1000)}
+    """Yields {'delta': str} chunks, then {'done': True, tokens...}.
+
+    Walks the same chain as chat(). An endpoint that cannot stream is skipped, so the reply
+    still arrives."""
+    budget: dict = {}
+    errors = []
+    for step in _chain(p, model):
+        try:
+            for ev in _stream_one(step, p, messages, budget):
+                yield ev
+            yield {"done": True, "model": step["model"], "tokens_in": budget.get("tokens_in", 0),
+                   "tokens_out": budget.get("tokens_out", 0), "ms": budget.get("ms", 0)}
+            return
+        except (_Retryable, httpx.HTTPError) as e:
+            errors.append(f"{step['label']}: {e if isinstance(e, _Retryable) else type(e).__name__}")
+            continue
+    busy = any("free-tier" in e for e in errors)
+    raise AIUnavailable(_BUSY if busy else "The assistant could not answer (" + "; ".join(errors[-2:]) + ").")
 
 
 def complete(db: Session, system: str, prompt: str, model: str = "") -> dict:
