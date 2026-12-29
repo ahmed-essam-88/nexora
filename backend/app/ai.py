@@ -78,13 +78,22 @@ def _headers(p: AIProvider, base: str) -> dict:
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"]
+
+
 def _free_providers() -> list[dict]:
     """Free hosted providers enabled by an API key in the environment. No paid service is used."""
     out = []
     if os.getenv("GEMINI_API_KEY"):
-        out.append({"base": "https://generativelanguage.googleapis.com/v1beta/openai", "kind": "openai_compatible",
-                    "model": os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
-                    "headers": {"Authorization": f"Bearer {os.getenv('GEMINI_API_KEY')}"}, "label": "gemini"})
+        wanted = [os.getenv("GEMINI_MODEL", "")] + GEMINI_MODELS
+        seen = []
+        for m in wanted:
+            if not m or m in seen:
+                continue
+            seen.append(m)
+            out.append({"base": "https://generativelanguage.googleapis.com/v1beta/openai", "kind": "openai_compatible",
+                        "model": m, "headers": {"Authorization": f"Bearer {os.getenv('GEMINI_API_KEY')}"},
+                        "label": f"gemini:{m}"})
     if os.getenv("GROQ_API_KEY"):
         out.append({"base": "https://api.groq.com/openai/v1", "kind": "openai_compatible",
                     "model": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
