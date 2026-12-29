@@ -24,7 +24,7 @@ function Overview() {
 
   const { d, err } = useLoad("/admin/overview");
   if (err) return <ErrorBox error={err} />; if (!d) return <Spinner />;
-  const cards = [[t("Users", "المستخدمون"), d.users], [t("Premium", "مدفوع"), t("Conversations", "المحادثات"), d.conversations], [t("Messages", "الرسائل"), d.messages], [t("Files", "الملفات"), d.files], [t("Open reports", "بلاغات مفتوحة"), d.open_reports], [t("Revenue", "الإيراد"), money(d.revenue_cents)]];
+  const cards = [[t("Users", "المستخدمون"), d.users], [t("Premium", "مدفوع"), d.premium], [t("Conversations", "المحادثات"), d.conversations], [t("Messages", "الرسائل"), d.messages], [t("Files", "الملفات"), d.files], [t("Open reports", "بلاغات مفتوحة"), d.open_reports], [t("Revenue", "الإيراد"), money(d.revenue_cents)]];
   return <div className="space-y-4"><div className="grid grid-cols-2 gap-3 md:grid-cols-4">{cards.map(([l, v]) => <div key={l as string} className="card"><p className="text-xs text-slate-400">{l}</p><p className="text-2xl font-bold">{v}</p></div>)}</div>
     <div className="card"><h3 className="mb-2 font-semibold">{t("Platform activity, 14 days", "نشاط المنصة في 14 يوم")}</h3><div className="h-60"><ResponsiveContainer><BarChart data={d.daily}><CartesianGrid stroke="rgba(255,255,255,.06)" /><XAxis dataKey="day" stroke="#64748b" fontSize={11} /><YAxis stroke="#64748b" fontSize={11} /><Tooltip {...Tip} /><Legend /><Bar dataKey="requests" fill="#7c5cff" /><Bar dataKey="errors" fill="#f87171" /></BarChart></ResponsiveContainer></div></div></div>;
 }
@@ -144,5 +144,5 @@ export default function Admin() {
   const [tab, setTab] = useState<Tab>("Overview");
   const C: Record<Tab, React.ReactNode> = { Overview: <Overview />, Users: <Users />, "Model usage": <Usage />, "API monitor": <ApiMonitor />, Plans: <Plans />, "Model providers": <Providers />, Payments: <Payments />, Reports: <Reports />, Settings: <SettingsTab />, Logs: <Logs /> };
   return <Shell admin><h1 className="mb-4 text-3xl font-bold">{t("Admin console", "لوحة الإدارة")}</h1>
-    <div role="tablist" className="mb-6 flex flex-wrap gap-2">{TABS.map((t) => <button key={tab} role="tab" aria-selected={tab === tab} onClick={() => setTab(tab)} className={tab === tab ? "btn-primary" : "btn-ghost"}>{lang === "ar" ? TAB_AR[tab] : tab}</button>)}</div>{C[tab]}</Shell>;
+    <div role="tablist" className="mb-6 flex flex-wrap gap-2">{TABS.map((name) => <button key={name} role="tab" aria-selected={tab === name} onClick={() => setTab(name)} className={tab === name ? "btn-primary" : "btn-ghost"}>{lang === "ar" ? TAB_AR[name] : name}</button>)}</div>{C[tab]}</Shell>;
 }
